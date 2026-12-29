@@ -70,7 +70,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
             // check if e.fileName exists
             if (fs.existsSync(e.fileName)) {
-                await exec(`rm -rf ${e.fileName.split('/').slice(0, -1).join('/')}`);
+                await fs.promises.rm(e.fileName.split('/').slice(0, -1).join('/'), { recursive: true, force: true });
                 resetState();
             }
             currentDiffText = undefined;
@@ -123,7 +123,7 @@ export async function activate(context: vscode.ExtensionContext) {
             const diffTitle = `style50 ${fileName}`;
 
             const diffDir = `/tmp/style50/diff/diff_${Date.now()}`;
-            await exec(`mkdir -p ${diffDir}`);
+            await fs.promises.mkdir(diffDir, { recursive: true });
 
             const formattedFilePath = `${diffDir}/${fileName}`;
 
@@ -174,13 +174,13 @@ async function showDiffEditor(sourceFileUri: vscode.Uri, formattedFileUri: vscod
     session_uuid = uuidv4();
 
     // check if two files are different
-    await exec(`diff ${sourceFileUri.fsPath.replace(/ /g, '\\ ')} ${formattedFileUri.fsPath}`, async (err, stdout, stderr) => {
+    await execFileAsync('diff', [sourceFileUri.fsPath, formattedFileUri.fsPath], async (err, stdout, stderr) => {
         if (stdout) {
 
             // set context to control apply button
             await vscode.commands.executeCommand("setContext", "style50.currentDiff", [
                 formattedFileUri.fsPath.split('/').pop(),
-                sourceFileUri.fsPath.replace(/ /g, '\\ ').split('/').pop(),
+                sourceFileUri.fsPath.split('/').pop(),
             ]);
 
             // dispose apply and explain commands if they exist
@@ -196,14 +196,16 @@ async function showDiffEditor(sourceFileUri: vscode.Uri, formattedFileUri: vscod
 
                 userDidPressApply = true;
 
-                await exec(`diff ${sourceFileUri.fsPath.replace(/ /g, '\\ ')} ${formattedFileUri.fsPath}`, async (err, stdout, stderr) => {
+                await execFileAsync('diff', [sourceFileUri.fsPath, formattedFileUri.fsPath], async (err, stdout, stderr) => {
                     if (stdout) {
 
                         // backup original file
-                        await exec(`cp ${sourceFileUri.fsPath.replace(/ /g, '\\ ')} /tmp/style50/backup/backup_${Date.now()}_${sourceFileUri.fsPath.replace(/ /g, '\\ ').split('/').pop()}`);
+                        await execFileAsync('cp', [sourceFileUri.fsPath, `/tmp/style50/backup/backup_${Date.now()}_${sourceFileUri.fsPath.split('/').pop()}`]);
 
-                        // apply changes and remove formatted file
-                        await exec(`cp ${formattedFileUri.fsPath} ${sourceFileUri.fsPath.replace(/ /g, '\\ ')} && rm ${formattedFileUri.fsPath}`);
+                        // apply changes and remove formatted file (cp, unlike fs.copyFile,
+                        // keeps the original file's permissions, e.g. its executable bit)
+                        await execFileAsync('cp', [formattedFileUri.fsPath, sourceFileUri.fsPath]);
+                        await fs.promises.rm(formattedFileUri.fsPath);
                     }
 
                     // reset context and clean up diff files
@@ -219,7 +221,7 @@ async function showDiffEditor(sourceFileUri: vscode.Uri, formattedFileUri: vscod
 
             explainCommand = vscode.commands.registerCommand('style50.explain', async () => {
                 try {
-                    await exec(`diff ${sourceFileUri.fsPath.replace(/ /g, '\\ ')} ${formattedFileUri.fsPath}`, async (err, stdout, stderr) => {
+                    await execFileAsync('diff', [sourceFileUri.fsPath, formattedFileUri.fsPath], async (err, stdout, stderr) => {
                         if (stdout) {
                             try {
 
@@ -264,7 +266,7 @@ async function showDiffEditor(sourceFileUri: vscode.Uri, formattedFileUri: vscod
         } else {
 
             // no diff, remove formatted file's parent directory (subsequently remove the formatted file)
-            await exec(`rm -rf ${formattedFileUri.fsPath.split('/').slice(0, -1).join('/')}`);
+            await fs.promises.rm(formattedFileUri.fsPath.split('/').slice(0, -1).join('/'), { recursive: true, force: true });
 
             // validate formatted file for comments
             await validateFile(sourceFileUri);
@@ -291,8 +293,9 @@ function resetState() {
 
 async function validateFile(fileUri: vscode.Uri) {
   // run style50-cli once more on the formatted file to see if there are any comments feedback
-  await exec(
-    `style50-cli ${fileUri.fsPath} -o json`,
+  await execFileAsync(
+    'style50-cli',
+    [fileUri.fsPath, '-o', 'json'],
     async (err, stdout, stderr) => {
       if (stdout) {
         const requiredMoreComments = Boolean(
@@ -357,14 +360,6 @@ function showNotification(message: string) {
         progress.report({ increment: 100 });
         await new Promise(resolve => setTimeout(resolve, 3000));
     });
-}
-
-function shellEscapePath(path: string): string {
-    return path.replace(/ /g, '\\ ');
-}
-
-function shellEscapeDoubleQuotes(value: string): string {
-    return value.replace(/"/g, '\\"');
 }
 
 function shellEscapeSingleQuotes(value: string): string {
