@@ -385,8 +385,8 @@ function resolveClangFormatStyle(sourceFileUri: vscode.Uri): string | null {
     while (dirParts.length > 0) {
         const clangFormatFile = dirParts.join('/') + '/.clang-format';
         if (fs.existsSync(clangFormatFile)) {
-            // clang-format accepts a file:// URI
-            return String(vscode.Uri.file(clangFormatFile));
+            // clang-format reads the path after file:// literally, so don't percent-encode it
+            return `file://${clangFormatFile}`;
         }
         dirParts.pop();
     }
