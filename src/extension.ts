@@ -87,7 +87,7 @@ export async function activate(context: vscode.ExtensionContext) {
             }
         } catch (error) {
             console.log(error);
-            vscode.window.showErrorMessage(error.message);
+            showError(error.message);
         }
     });
 
@@ -97,14 +97,14 @@ export async function activate(context: vscode.ExtensionContext) {
 
         // check if file exists
         if (!fs.existsSync(args[0])) {
-            vscode.window.showErrorMessage(`File ${args[0]} does not exist.`);
+            showError(`File ${args[0]} does not exist.`);
             passArgCheck = false;
         }
 
         // check if there is already a diff editor open
         vscode.window.visibleTextEditors.forEach((editor) => {
             if (editor.document.fileName.startsWith("/tmp/style50/diff/diff_")) {
-                vscode.window.showErrorMessage('Please close the current style50 window first.');
+                showError('Please close the current style50 window first.');
                 passArgCheck = false;
             }
         });
@@ -133,7 +133,7 @@ export async function activate(context: vscode.ExtensionContext) {
                     await exec(`clang $CFLAGS -Wno-unused-command-line-argument -fsyntax-only '${shellEscapeSingleQuotes(sourceFileUri.fsPath)}'`);
                 } catch (error) {
                     console.log("style50 runs into an error: ", error);
-                    vscode.window.showErrorMessage(`Can't check your style just yet! Try compiling your code, fix any errors, then check its style again!\n${error}`);
+                    showError(`Can't check your style just yet! Try compiling your code, fix any errors, then check its style again!\n${error}`);
                     return;
                 }
             }
@@ -159,12 +159,12 @@ export async function activate(context: vscode.ExtensionContext) {
             } catch (error) {
                 console.log("style50 runs into an error: ", error);
                 const detail = error.stderr ? error.stderr.trim() : error.message;
-                vscode.window.showErrorMessage(`Can't check your style just yet! Fix any errors, then check its style again!\n${detail}`);
+                showError(`Can't check your style just yet! Fix any errors, then check its style again!\n${detail}`);
                 return;
             }
         } catch (error) {
             console.log(error);
-            vscode.window.showErrorMessage("style50 runs into an error. Please try again. If the problem persists, please check browser console for more details.");
+            showError("style50 runs into an error. Please try again. If the problem persists, please check browser console for more details.");
         }
     }
 }
@@ -351,6 +351,13 @@ async function resetEditor() {
     }
 }
 
+function showError(message: string) {
+    // Messages can quote code and file names. VS Code turns [text](command:...) into a link that
+    // runs the command, and its accessible view does the same for <command:...>, [label]: command:...
+    // and HTML tags. A space after the bracket keeps all of these as plain text.
+    vscode.window.showErrorMessage(message.replace(/\](?=[(:])|<(?=[a-z]+[\s:])/gi, '$& '));
+}
+
 function showNotification(message: string) {
     vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
@@ -373,8 +380,8 @@ function resolveClangFormatStyle(sourceFileUri: vscode.Uri): string | null {
     while (dirParts.length > 0) {
         const clangFormatFile = dirParts.join('/') + '/.clang-format';
         if (fs.existsSync(clangFormatFile)) {
-            // clang-format accepts a file:// URI
-            return String(vscode.Uri.file(clangFormatFile));
+            // clang-format reads the path after file:// literally, so don't percent-encode it
+            return `file://${clangFormatFile}`;
         }
         dirParts.pop();
     }
